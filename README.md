@@ -22,6 +22,14 @@ We have significantly enhanced the system with the following upgrades:
 2. **BERT (Transformers)**: Superior at understanding linguistic nuance and emotional triggers.
 3. **Isolation Forest**: Flags "Zero-Day" phishing patterns via unsupervised anomaly detection.
 
+## 📦 Datasets & Benchmark Resources
+- **Detailed Documentation**: See [DATASETS.md](file:///c:/Proj-Phase1/Phishing-Detection-Legal-Risk-Classify/DATASETS.md) for full schema, Kaggle URLs, and IEEE BibTeX citations.
+- **Automated Dataset Downloader**: Run `python backend/download_datasets.py` to auto-fetch benchmark data.
+- **Kaggle Sources**:
+  - [CEAS 08 Email Dataset](https://www.kaggle.com/datasets/nathandandrews/ceas-08-phishing-dataset)
+  - [UCI Phishing Website Feature Dataset](https://www.kaggle.com/datasets/taruntiwarihp/phishing-website-dataset)
+  - [Enron Spam Email Corpus](https://www.kaggle.com/datasets/venky73/spam-mails-dataset)
+
 ## 📦 Local Deployment
 
 ### Manual Installation (Python)
