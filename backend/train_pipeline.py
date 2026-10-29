@@ -143,15 +143,16 @@ def load_feedback_data():
     return X_fb, y_fb
 
 def load_real_data(csv_path):
+    """Legacy single-file loader. Kept for backward compatibility."""
     print(f"Loading real data from {csv_path}...")
-    df = pd.read_csv(csv_path)
+    df = pd.read_csv(csv_path, encoding="utf-8", encoding_errors="replace")
     # Check for label column
     if "label" not in df.columns:
         print(f"  Error: 'label' column missing in {csv_path}")
         return None, None
 
     y = df["label"].values
-    
+
     features_list = []
     from core.feature_extraction import extract_features_from_parts
     for idx, row in df.iterrows():
@@ -166,27 +167,69 @@ def load_real_data(csv_path):
     X = pd.DataFrame(features_list)
     return X, y
 
+
+def load_all_real_data(archive_dir=r"C:\Users\admin\Downloads\archive"):
+    """
+    Load and merge all 7 CEAS-archive datasets, extract structural features.
+    Returns (X_features_df, y_labels_array).
+    """
+    import sys, os
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from load_datasets import load_all_datasets
+    from core.feature_extraction import extract_features_from_parts
+
+    df = load_all_datasets(archive_dir=archive_dir)
+
+    print(f"Extracting structural features from {len(df):,} rows...")
+    features_list = []
+    for i, (_, row) in enumerate(df.iterrows()):
+        try:
+            feat = extract_features_from_parts(
+                str(row.get("sender", "")),
+                str(row.get("subject", "")),
+                str(row.get("body", "")),
+            )
+        except Exception:
+            feat = {}
+        features_list.append(feat)
+        if i % 50_000 == 0 and i > 0:
+            print(f"  ... {i:,} / {len(df):,}")
+
+    X = pd.DataFrame(features_list)
+    y = df["label"].values
+    return X, y
+
 if __name__ == "__main__":
     print("--- Phishing ML Pipeline Bootstrapper (Active Learning Enabled) ---")
-    save_directory = "." 
-    
-    # 1. Base Data Loading
-    csv_file = "CEAS_08.csv"
+    save_directory = "."
+
+    # 1. Base Data Loading — try all 7 real datasets first
+    ARCHIVE_DIR = r"C:\Users\admin\Downloads\archive"
     X_base, y_base = None, None
-    if os.path.exists(csv_file) and os.path.getsize(csv_file) > 1000: # Simple LFS check
-        X_base, y_base = load_real_data(csv_file)
-    
+
+    if os.path.isdir(ARCHIVE_DIR):
+        try:
+            X_base, y_base = load_all_real_data(archive_dir=ARCHIVE_DIR)
+            print(f"Loaded {len(X_base):,} rows from all real datasets.")
+        except Exception as e:
+            print(f"Could not load all-real data: {e}")
+
+    # Fallback: single CEAS file (legacy)
     if X_base is None:
-        print(f"Real data not available or malformed. Using mock base data.")
+        csv_file = "CEAS_08.csv"
+        if os.path.exists(csv_file) and os.path.getsize(csv_file) > 1000:
+            X_base, y_base = load_real_data(csv_file)
+
+    # Last resort: mock data
+    if X_base is None:
+        print("Real data not available. Using mock base data.")
         X_base, y_base = generate_mock_data(n_samples=500)
 
     # 2. Feedback Data Loading (Active Learning Loop)
     X_fb, y_fb = load_feedback_data()
-    
+
     if X_fb is not None:
         print("Merging feedback data into training set...")
-        # Ensure columns match for concatenation
-        # We only strictly need the structural features and body_text for BERT
         X_full = pd.concat([X_base, X_fb], ignore_index=True)
         y_full = np.concatenate([y_base, y_fb])
     else:
@@ -204,5 +247,5 @@ if __name__ == "__main__":
         train_bert(bert_texts[:100], bert_labels[:100], savedir=save_directory, is_mock=False)
     else:
         train_bert(["Mock text"]*10, [0]*10, savedir=save_directory, is_mock=True)
-    
+
     print("Pipeline training completed successfully with Active Learning data!")

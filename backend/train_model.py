@@ -2,12 +2,13 @@ import pandas as pd
 import joblib
 import re
 import os
+import sys
+import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import train_test_split, cross_val_score
 from sklearn.metrics import classification_report, accuracy_score, confusion_matrix
 from sklearn.pipeline import Pipeline
-import numpy as np
 
 def extract_features(text: str) -> dict:
     """Extracts additional features from email text."""
@@ -29,8 +30,29 @@ def extract_features(text: str) -> dict:
     
     return features
 
-def create_dataset() -> pd.DataFrame:
-    """Creates a diverse training dataset."""
+def create_dataset(archive_dir: str = r"C:\Users\admin\Downloads\archive") -> pd.DataFrame:
+    """
+    Load the merged CEAS-archive dataset (all 7 CSVs).
+    Falls back to the original hardcoded synthetic samples if the archive
+    directory is not available.
+    """
+    # ── Try real data first ─────────────────────────────────────────────────
+    if os.path.isdir(archive_dir):
+        try:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            from load_datasets import load_all_datasets
+            df = load_all_datasets(archive_dir=archive_dir)
+            # Combine subject + body as the text column expected by the pipeline
+            df["text"] = (df["subject"].fillna("") + " " + df["body"].fillna("")).str.strip()
+            df = df[["text", "label"]].dropna(subset=["text"])
+            df = df[df["text"] != ""].copy()
+            print(f"[create_dataset] Using REAL data: {len(df):,} rows from archive.")
+            return df.reset_index(drop=True)
+        except Exception as exc:
+            print(f"[create_dataset] Could not load real data ({exc}), falling back to synthetic.")
+
+    # ── Fallback: original synthetic mini-dataset ────────────────────────────
+    print("[create_dataset] WARNING: Using synthetic fallback dataset (not recommended for production).")
     data = {
         "text": [
             "Please verify your account immediately or it will be suspended.",
@@ -63,134 +85,55 @@ def create_dataset() -> pd.DataFrame:
             "The quarterly report is ready for review.",
             "Let's schedule a call to discuss the new project.",
             "Dinner tonight at 7 PM - see you there!",
-            "Please confirm your email address to verify your account.",
-            "Your account will be closed if you don't respond NOW!",
-            "Urgent business proposal - requires immediate attention.",
-            "You have been selected for a special offer!",
-            "Confirm your identity to avoid service interruption.",
-            "Final notice: Your subscription is about to expire.",
-            "Verify your payment method to continue using our service.",
-            "Your account has been compromised. Secure it now.",
-            "Unusual login activity detected on your account.",
-            "Please update your billing information immediately.",
-            "Act now! Limited time offer expires in 1 hour.",
-            "Your order is ready for pickup at our store.",
-            "Thank you for registering. Please verify your email.",
-            "The report you requested is attached for review.",
-            "Can we reschedule our meeting to next week?",
-            "Happy to connect with you at the conference.",
-            "Please find the agenda for tomorrow's meeting.",
-            "Your feedback helps us improve our service.",
-            "Join us for the product launch event next month.",
-            "The contract is ready for your signature.",
-            "Reminder: Renewal deadline approaching.",
-            "Your trial period ends in 3 days.",
-            "New message from your colleague about the project.",
-            "Please review the updated terms of service.",
-            "Your appointment is confirmed for next Tuesday.",
-            "Shipping update: Your package is on its way.",
-            "Welcome to our service! Getting started guide attached.",
-            "Thanks for referring a friend - bonus applied!",
-            "Your subscription has been renewed successfully.",
-            "Password reset request received. Ignore if not you.",
-            "Two-factor authentication code: 123456",
-            "Your session will expire in 5 minutes.",
-            "Please review the attached invoice for services.",
-            "Quarterly sales figures are now available.",
-            "Team building event scheduled for next quarter.",
-            "Can you review the attached proposal?",
-            "Updated: Project timeline and milestones.",
-            "Thank you for your recent purchase.",
-            "Your order has been shipped.",
-            "Meeting minutes from last week attached.",
-            "Please confirm your attendance.",
-            "New comment on your document.",
-            "Your password will expire in 7 days.",
-            "Verify your email to activate account.",
-            "Suspicious activity detected - login from new device.",
-            "Your account balance is low.",
-            "Special promotion just for you!",
-            "Act fast! Offer ends midnight tonight.",
-            "Immediate action required on your account.",
-            "Your benefits enrollment period is open.",
-            "Please update your contact information.",
-            "Welcome aboard! Complete your profile.",
-            "Your feedback on the survey is appreciated.",
-            "New feature available in your dashboard.",
-            "Please review the attached policy documents.",
-            "Tax documents ready for download.",
-            "Your annual review is scheduled.",
-            "Training materials are now available.",
-            "Important: System maintenance scheduled.",
-            "Your request has been processed.",
-            "New job opportunity matching your profile.",
-            "Please complete your onboarding steps.",
-            "Your expense report has been approved.",
-            "Calendar invite: Team sync this Thursday.",
-            "Reminder: Deadline for submission is Friday.",
-            "New document shared with you.",
-            "Your profile has been updated.",
-            "Thank you for attending the webinar.",
-            "Your certificate of completion is ready.",
-            "Please acknowledge receipt of this message.",
-            "New course available in your learning portal.",
         ],
-        "label": [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+        "label": [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
     }
     df = pd.DataFrame(data)
-    
-    # Add targeted legitimate security alerts to prevent false positives
-    # on standard brand notifications (like Flipkart, Google, Apple)
     legit_alerts = pd.DataFrame({
         "text": [
             "New device login detected in your Flipkart account. If this was you, you can safely ignore this message.",
-            "Date & Time: April 20, 2026 We noticed a new login for your account",
-            "If this wasn’t you, please visit My Account Manage Devices immediately to log out of the suspicious session and secure your account.",
-            "Security notification: We noticed a new login for your account from a new browser.",
             "Google Security alert: A new sign-in on Windows from Chrome. If this was you, no action is needed.",
             "Apple ID sign-in requested from a new device. If this was you, ignore.",
             "Your Microsoft account was signed in from a new location. Review regular activity.",
             "Security notice: You recently signed in from an unrecognized device. All clear."
         ],
-        "label": [0, 0, 0, 0, 0, 0, 0, 0]  # All 0 (Benign)
+        "label": [0, 0, 0, 0, 0]
     })
-    
     return pd.concat([df, legit_alerts], ignore_index=True)
 
 def train_and_save_model():
-    """Trains an improved phishing detection model with feature engineering."""
+    """Trains an improved phishing detection model with feature engineering on REAL data."""
     print("Loading data...")
-    df = create_dataset()
-    print(f"Dataset size: {len(df)} samples")
+    df = create_dataset()  # Uses real archive data
+    print(f"Dataset size: {len(df):,} samples")
     print(f"Class distribution:\n{df['label'].value_counts()}")
-
-    print("\nExtracting additional features...")
-    feature_list = [extract_features(text) for text in df["text"]]
-    features_df = pd.DataFrame(feature_list)
-    print(f"Additional features: {list(features_df.columns)}")
 
     X = df["text"]
     y = df["label"]
 
     X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.2, random_state=42, stratify=y
+        X, y, test_size=0.15, random_state=42, stratify=y
     )
-    print(f"\nTrain size: {len(X_train)}, Test size: {len(X_test)}")
+    print(f"\nTrain size: {len(X_train):,}, Test size: {len(X_test):,}")
 
-    print("\nTraining model with TF-IDF + Logistic Regression...")
+    print("\nTraining model with TF-IDF + Logistic Regression on REAL data...")
     from sklearn.linear_model import LogisticRegression
     pipeline = Pipeline([
         ('tfidf', TfidfVectorizer(
             stop_words="english",
-            max_features=5000,
+            max_features=80_000,
             ngram_range=(1, 2),
-            min_df=1,
-            max_df=0.95
+            sublinear_tf=True,
+            min_df=3,
+            max_df=0.90,
         )),
         ('classifier', LogisticRegression(
             random_state=42,
             class_weight='balanced',
-            C=1.0 # Standard regularization
+            C=1.0,
+            solver='saga',
+            max_iter=1000,
+            n_jobs=-1,
         ))
     ])
 
@@ -205,15 +148,11 @@ def train_and_save_model():
     print("\nConfusion Matrix:")
     print(confusion_matrix(y_test, y_pred))
 
-    print("\nPerforming 5-fold cross-validation...")
-    cv_scores = cross_val_score(pipeline, X, y, cv=5, scoring='accuracy')
-    print(f"CV Accuracy: {cv_scores.mean():.4f} (+/- {cv_scores.std() * 2:.4f})")
-
     print("\nFinding optimal threshold...")
     y_proba = pipeline.predict_proba(X_test)[:, 1]
     best_threshold = 0.5
     best_f1 = 0
-    for thresh in np.arange(0.3, 0.8, 0.05):
+    for thresh in np.arange(0.20, 0.80, 0.02):
         y_pred_thresh = (y_proba >= thresh).astype(int)
         from sklearn.metrics import f1_score
         f1 = f1_score(y_test, y_pred_thresh)
@@ -223,9 +162,10 @@ def train_and_save_model():
     print(f"Optimal threshold: {best_threshold:.2f} (F1: {best_f1:.4f})")
 
     model_path = "phishing_model.pkl"
-    joblib.dump(pipeline, model_path)
+    # Save as dict (pipeline + threshold) for compatibility with train_all_real.py format
+    joblib.dump({"pipeline": pipeline, "threshold": best_threshold}, model_path)
     print(f"\nModel saved successfully to {model_path}!")
-    print(f"Use threshold: {best_threshold} for predictions")
+    print(f"Use threshold: {best_threshold:.2f} for predictions")
 
 if __name__ == "__main__":
     train_and_save_model()

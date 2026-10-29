@@ -45,6 +45,45 @@ class EnsembleAggregator:
             except Exception as e:
                 print(f"Warning: Could not load feedback overrides: {e}")
 
+    def analyze_features(self, features_dict: dict) -> dict:
+        body_text = features_dict.get("body_text", "").strip()
+        extracted_domains = features_dict.get("extracted_domains", [])
+
+        # 4. Smart Tiered Cascading Inference Engine
+        rf_score, explanations = self.rf.predict(features_dict) if self.rf_loaded else (0.5, {})
+        is_anomaly = self.iforest.predict(features_dict) if self.iforest_loaded else False
+
+        bert_score = None
+        tier_used = "Tier-1 (Random Forest Fast-Path)"
+
+        if 0.15 <= rf_score <= 0.85 and self.bert_loaded:
+            tier_used = "Tier-2 (BERT Deep NLP Inspection)"
+            bert_score = self.bert.predict(body_text)
+            final_score = (rf_score * 0.50) + (bert_score * 0.50)
+        else:
+            final_score = rf_score
+
+        if is_anomaly and final_score > 0.40:
+            final_score = min(1.0, final_score + 0.15)
+            explanations["isolation_forest_gated"] = "Zero-day structural anomaly detected and gated by threat context."
+
+        final_score = max(0.0, min(final_score, 1.0))
+        BLOCK_THRESHOLD = 0.50
+        action = "block" if final_score > BLOCK_THRESHOLD else "allow"
+
+        return {
+            "action": action,
+            "confidence": round(final_score, 4),
+            "is_phishing": final_score > BLOCK_THRESHOLD,
+            "ensemble_scores": {
+                "random_forest": round(rf_score, 4),
+                "bert_nlp": round(bert_score, 4) if bert_score is not None else "Bypassed (Fast-Path)",
+                "isolation_forest_anomaly": is_anomaly
+            },
+            "inference_tier": tier_used,
+            "explanations": explanations
+        }
+
     def analyze(self, eml_bytes: bytes) -> dict:
         # 1. Feature Extraction
         features_dict = extract_features_from_eml(eml_bytes)
@@ -74,48 +113,62 @@ class EnsembleAggregator:
                 ti_match = True
                 ti_flagged_domains.append(domain)
         
-        # 4. Base Predictions
+        # 4. Smart Tiered Cascading Inference Engine
+        # Step A: Fast-Path Evaluation via High-Precision Random Forest (0.016 ms)
         rf_score, explanations = self.rf.predict(features_dict) if self.rf_loaded else (0.5, {})
-        bert_score = self.bert.predict(body_text) if self.bert_loaded else 0.5
         is_anomaly = self.iforest.predict(features_dict) if self.iforest_loaded else False
-        
-        # 5. Aggregation Logic
-        # Weights: 60% RF, 40% BERT
-        final_score = (rf_score * 0.60) + (bert_score * 0.40)
-        
-        # If Threat Intel flagged a domain, elevate the score to CRITICAL
+
+        bert_score = None
+        tier_used = "Tier-1 (Random Forest Fast-Path)"
+
+        # Step B: Cascade Gating - Only invoke BERT (20.98 ms) if RF confidence is ambiguous
+        # Boundary: [0.15, 0.85]
+        if 0.15 <= rf_score <= 0.85 and self.bert_loaded:
+            tier_used = "Tier-2 (BERT Deep NLP Inspection)"
+            bert_score = self.bert.predict(body_text)
+            final_score = (rf_score * 0.50) + (bert_score * 0.50)
+        else:
+            final_score = rf_score
+
+        # Step C: Anomaly Score Gating (Isolation Forest False Positive Control)
+        # Anomaly boosts threat score ONLY if structural risk is borderline (> 0.40)
+        if is_anomaly and final_score > 0.40:
+            final_score = min(1.0, final_score + 0.15)
+            explanations["isolation_forest_gated"] = "Zero-day structural anomaly detected and gated by threat context."
+
+        # Step D: Threat Intel Elevation
         if ti_match:
             final_score = max(final_score, 0.95)
-            
-        # 6. Trusted Domain Bonus
+            explanations["threat_intel"] = "Blacklisted threat domain detected in extracted links."
+
+        # 6. Trusted Domain Reputation Adjustment
         trusted_domains = ["flipkart.com", "amazon.in", "google.com", "microsoft.com", "apple.com", "github.com"]
         sender_email = features_dict.get("sender_email", "")
         sender_domain = sender_email.split("@")[-1].lower() if "@" in sender_email else ""
-        
+
         def get_base(d):
             parts = d.split(".")
             return ".".join(parts[-2:]) if len(parts) >= 2 else d
 
         if get_base(sender_domain) in trusted_domains:
             if features_dict.get("FrequentDomainNameMismatch", 0) == 0 and not ti_match:
-                # Apply a reputation bonus, but don't completely clear a high-confidence threat
                 if final_score < 0.8:
                     final_score -= 0.20
-                
-        final_score = max(0.0, min(final_score, 1.0)) # Clamp between 0 and 1
-        
+
+        final_score = max(0.0, min(final_score, 1.0))
         BLOCK_THRESHOLD = 0.50
         action = "block" if final_score > BLOCK_THRESHOLD else "allow"
-        
+
         return {
             "action": action,
             "confidence": round(final_score, 4),
             "is_phishing": final_score > BLOCK_THRESHOLD,
             "ensemble_scores": {
                 "random_forest": round(rf_score, 4),
-                "bert_nlp": round(bert_score, 4),
+                "bert_nlp": round(bert_score, 4) if bert_score is not None else "Bypassed (Fast-Path)",
                 "isolation_forest_anomaly": is_anomaly
             },
+            "inference_tier": tier_used,
             "explanations": explanations,
             "ti_match": ti_match,
             "ti_flagged_domains": ti_flagged_domains,

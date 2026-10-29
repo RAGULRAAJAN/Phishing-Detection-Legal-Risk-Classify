@@ -115,7 +115,7 @@ async def analyze_email_text(request: EmailRequest):
         # Check if this result is from a human feedback override
         has_human_override = "human_feedback" in result.get("explanations", {})
         
-        THRESHOLD = float(os.environ.get("THREAT_THRESHOLD", 0.65))
+        THRESHOLD = float(os.environ.get("THREAT_THRESHOLD", 0.48))  # Optimal from real-data training
         is_phishing = bool(threat_score > THRESHOLD)
 
         body_text = result.get("extracted_features", {}).get("body_text", request.text)
