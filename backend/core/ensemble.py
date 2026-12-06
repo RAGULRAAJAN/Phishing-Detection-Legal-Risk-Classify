@@ -45,12 +45,12 @@ class EnsembleAggregator:
             except Exception as e:
                 print(f"Warning: Could not load feedback overrides: {e}")
 
-    def analyze_features(self, features_dict: dict) -> dict:
+    def analyze_features(self, features_dict: dict, explain: bool = True) -> dict:
         body_text = features_dict.get("body_text", "").strip()
         extracted_domains = features_dict.get("extracted_domains", [])
 
         # 4. Smart Tiered Cascading Inference Engine
-        rf_score, explanations = self.rf.predict(features_dict) if self.rf_loaded else (0.5, {})
+        rf_score, explanations = self.rf.predict(features_dict, explain=explain) if self.rf_loaded else (0.5, {})
         is_anomaly = self.iforest.predict(features_dict) if self.iforest_loaded else False
 
         bert_score = None
@@ -84,7 +84,7 @@ class EnsembleAggregator:
             "explanations": explanations
         }
 
-    def analyze(self, eml_bytes: bytes) -> dict:
+    def analyze(self, eml_bytes: bytes, explain: bool = True) -> dict:
         # 1. Feature Extraction
         features_dict = extract_features_from_eml(eml_bytes)
         body_text = features_dict.get("body_text", "").strip()
@@ -114,14 +114,14 @@ class EnsembleAggregator:
                 ti_flagged_domains.append(domain)
         
         # 4. Smart Tiered Cascading Inference Engine
-        # Step A: Fast-Path Evaluation via High-Precision Random Forest (0.016 ms)
-        rf_score, explanations = self.rf.predict(features_dict) if self.rf_loaded else (0.5, {})
+        # Step A: Fast-Path Evaluation via High-Precision Random Forest
+        rf_score, explanations = self.rf.predict(features_dict, explain=explain) if self.rf_loaded else (0.5, {})
         is_anomaly = self.iforest.predict(features_dict) if self.iforest_loaded else False
 
         bert_score = None
         tier_used = "Tier-1 (Random Forest Fast-Path)"
 
-        # Step B: Cascade Gating - Only invoke BERT (20.98 ms) if RF confidence is ambiguous
+        # Step B: Cascade Gating - Only invoke BERT if RF confidence is ambiguous
         # Boundary: [0.15, 0.85]
         if 0.15 <= rf_score <= 0.85 and self.bert_loaded:
             tier_used = "Tier-2 (BERT Deep NLP Inspection)"

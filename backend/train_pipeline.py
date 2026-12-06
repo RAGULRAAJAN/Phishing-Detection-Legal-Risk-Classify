@@ -62,42 +62,110 @@ def train_isolation_forest(X, savedir="."):
     joblib.dump(model, f"{savedir}/if_model.pkl")
     print("Isolation Forest saved.")
 
-def train_bert(texts, labels, savedir=".", is_mock=True):
-    from transformers import AutoTokenizer, AutoModelForSequenceClassification, Trainer, TrainingArguments
-    from datasets import Dataset
-    print(f"Training BERT ({'Mock' if is_mock else 'Active Learning Update'})...")
+def train_bert(
+    texts,
+    labels,
+    savedir=".",
+    is_mock=False,
+    epochs=3,
+    batch_size=16,
+    learning_rate=3e-5,
+    max_length=128,
+    val_texts=None,
+    val_labels=None,
+):
+    import time
+    from transformers import AutoTokenizer, AutoModelForSequenceClassification
+    from torch.utils.data import Dataset, DataLoader
+
+    print(
+        f"Training DistilBERT ({'Mock' if is_mock else 'Fine-Tuning'} | "
+        f"samples={len(texts)}, epochs={epochs}, bs={batch_size}, lr={learning_rate}, max_len={max_length})..."
+    )
     model_name = "distilbert-base-uncased"
-    tokenizer = AutoTokenizer.from_pretrained(model_name)
-    model = AutoModelForSequenceClassification.from_pretrained(model_name, num_labels=2)
-    
-    encodings = tokenizer(texts, truncation=True, padding=True, return_tensors='pt')
-    dataset = Dataset.from_dict({
-        "input_ids": encodings["input_ids"],
-        "attention_mask": encodings["attention_mask"],
-        "labels": torch.tensor(labels)
-    })
-    
-    training_args = TrainingArguments(
-        output_dir='./results',
-        num_train_epochs=1,
-        per_device_train_batch_size=4,
-        save_strategy='no',
-        logging_steps=5,
-        no_cuda=not torch.cuda.is_available()
+    tokenizer = AutoTokenizer.from_pretrained(model_name, local_files_only=True)
+    model = AutoModelForSequenceClassification.from_pretrained(
+        model_name, num_labels=2, local_files_only=True
     )
-    
-    trainer = Trainer(
-        model=model,
-        args=training_args,
-        train_dataset=dataset,
-    )
-    
-    trainer.train()
-    
-    os.makedirs(f"{savedir}/bert_model_dir", exist_ok=True)
-    tokenizer.save_pretrained(f"{savedir}/bert_model_dir")
-    model.save_pretrained(f"{savedir}/bert_model_dir")
-    print("BERT model saved.")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model.to(device)
+
+    class TextClsDataset(Dataset):
+        def __init__(self, txts, lbls):
+            self.txts = [str(t) for t in txts]
+            self.lbls = [int(y) for y in lbls]
+
+        def __len__(self):
+            return len(self.txts)
+
+        def __getitem__(self, idx):
+            return self.txts[idx], self.lbls[idx]
+
+    def collate_fn(batch):
+        b_texts = [x[0] for x in batch]
+        b_labels = torch.tensor([x[1] for x in batch], dtype=torch.long)
+        enc = tokenizer(
+            b_texts, padding=True, truncation=True, max_length=max_length, return_tensors="pt"
+        )
+        return enc, b_labels
+
+    loader = DataLoader(TextClsDataset(texts, labels), batch_size=batch_size, shuffle=True, collate_fn=collate_fn)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=0.01)
+
+    t0 = time.perf_counter()
+    model.train()
+    for epoch in range(epochs):
+        total_loss = 0.0
+        for step, (enc, b_labels) in enumerate(loader, 1):
+            enc = {k: v.to(device) for k, v in enc.items()}
+            b_labels = b_labels.to(device)
+            optimizer.zero_grad()
+            out = model(**enc, labels=b_labels)
+            out.loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+            total_loss += out.loss.item()
+        print(f"  Epoch {epoch + 1}/{epochs} | avg_loss={total_loss / max(len(loader), 1):.4f}")
+
+    train_time_sec = round(time.perf_counter() - t0, 2)
+
+    val_metrics = {}
+    if val_texts is not None and val_labels is not None and len(val_texts) > 0:
+        from sklearn.metrics import f1_score
+        model.eval()
+        val_loader = DataLoader(TextClsDataset(val_texts, val_labels), batch_size=32, shuffle=False, collate_fn=collate_fn)
+        preds = []
+        with torch.no_grad():
+            for enc, _ in val_loader:
+                enc = {k: v.to(device) for k, v in enc.items()}
+                logits = model(**enc).logits
+                preds.extend(torch.argmax(logits, dim=-1).cpu().tolist())
+        val_metrics = {
+            "val_samples": len(val_texts),
+            "val_accuracy": round(float(accuracy_score(val_labels, preds)), 4),
+            "val_f1": round(float(f1_score(val_labels, preds, zero_division=0)), 4),
+        }
+        print(f"  Validation: acc={val_metrics['val_accuracy']:.4f}, f1={val_metrics['val_f1']:.4f}")
+
+    out_dir = os.path.join(savedir, "bert_model_dir")
+    os.makedirs(out_dir, exist_ok=True)
+    tokenizer.save_pretrained(out_dir)
+    model.save_pretrained(out_dir)
+
+    meta = {
+        "base_model": model_name,
+        "train_samples": len(texts),
+        "epochs": epochs,
+        "batch_size": batch_size,
+        "learning_rate": learning_rate,
+        "max_length": max_length,
+        "device": str(device),
+        "train_time_sec": train_time_sec,
+        **val_metrics,
+    }
+    with open(os.path.join(out_dir, "training_metadata.json"), "w", encoding="utf-8") as mf:
+        json.dump(meta, mf, indent=2)
+    print(f"BERT model and training_metadata.json saved to {out_dir}.")
 
 def load_feedback_data():
     feedback_path = "logs/feedback_retraining.jsonl"
@@ -214,11 +282,12 @@ if __name__ == "__main__":
         except Exception as e:
             print(f"Could not load all-real data: {e}")
 
-    # Fallback: single CEAS file (legacy)
+    # Fallback: real CEAS_08.csv.bak (39,154 emails), then CEAS_08.csv if non-placeholder
     if X_base is None:
-        csv_file = "CEAS_08.csv"
-        if os.path.exists(csv_file) and os.path.getsize(csv_file) > 1000:
-            X_base, y_base = load_real_data(csv_file)
+        for csv_file in ("CEAS_08.csv.bak", "CEAS_08.csv"):
+            if os.path.exists(csv_file) and os.path.getsize(csv_file) > 1_000_000:
+                X_base, y_base = load_real_data(csv_file)
+                break
 
     # Last resort: mock data
     if X_base is None:
@@ -239,13 +308,18 @@ if __name__ == "__main__":
     train_random_forest(X_full, y_full, savedir=save_directory)
     train_isolation_forest(X_full, savedir=save_directory)
 
-    # 4. Train BERT
+    # 4. Train BERT (use stratified subset up to 2,000 samples with real hyperparameters)
     if "body_text" in X_full.columns:
         bert_texts = X_full["body_text"].tolist()
         bert_labels = y_full.tolist()
-        # Keep training set small for speed in this environment
-        train_bert(bert_texts[:100], bert_labels[:100], savedir=save_directory, is_mock=False)
+        if len(bert_texts) > 2000:
+            X_b_tr, _, y_b_tr, _ = train_test_split(
+                bert_texts, bert_labels, train_size=2000, random_state=42, stratify=bert_labels
+            )
+        else:
+            X_b_tr, y_b_tr = bert_texts, bert_labels
+        train_bert(X_b_tr, y_b_tr, savedir=save_directory, is_mock=False, epochs=2, batch_size=16, learning_rate=3e-5)
     else:
-        train_bert(["Mock text"]*10, [0]*10, savedir=save_directory, is_mock=True)
+        raise RuntimeError("Real text data ('body_text') not found for DistilBERT training.")
 
     print("Pipeline training completed successfully with Active Learning data!")

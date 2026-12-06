@@ -16,6 +16,8 @@ class IsolationForestAnomalyDetector:
                 return False
                 
             self.model = joblib.load(self.model_path)
+            if hasattr(self.model, "n_jobs"):
+                self.model.n_jobs = 1
             return True
         except Exception as e:
             print(f"Warning: Could not load Isolation Forest from {self.model_path}: {e}")

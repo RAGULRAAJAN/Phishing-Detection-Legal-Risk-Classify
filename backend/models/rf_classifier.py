@@ -27,6 +27,8 @@ class RFPhishingClassifier:
                 
             data = joblib.load(self.model_path)
             self.model = data["model"]
+            if hasattr(self.model, "n_jobs"):
+                self.model.n_jobs = 1
             self.X_train_bg = data.get("X_train_bg")
             
             if self.X_train_bg is not None and len(self.X_train_bg) > 0:
@@ -40,7 +42,7 @@ class RFPhishingClassifier:
             print(f"Warning: Could not load RF model from {self.model_path}: {e}")
             return False
 
-    def predict(self, features_dict: dict):
+    def predict(self, features_dict: dict, explain: bool = True):
         if not self.model:
             return 0.0, {}
 
@@ -52,6 +54,8 @@ class RFPhishingClassifier:
         score = float(prob[phish_idx])
         
         explanations = {"shap": {}, "lime": []}
+        if not explain:
+            return score, explanations
         
         try:
             if self.explainer_shap:

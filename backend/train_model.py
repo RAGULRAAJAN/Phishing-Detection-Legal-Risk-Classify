@@ -32,11 +32,10 @@ def extract_features(text: str) -> dict:
 
 def create_dataset(archive_dir: str = r"C:\Users\admin\Downloads\archive") -> pd.DataFrame:
     """
-    Load the merged CEAS-archive dataset (all 7 CSVs).
-    Falls back to the original hardcoded synthetic samples if the archive
-    directory is not available.
+    Load the merged CEAS-archive dataset (all 7 CSVs), or fall back to
+    backend/CEAS_08.csv.bak (39,154 real CEAS 2008 emails).
     """
-    # ── Try real data first ─────────────────────────────────────────────────
+    # ── Try real archive data first ──────────────────────────────────────────
     if os.path.isdir(archive_dir):
         try:
             sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -49,7 +48,18 @@ def create_dataset(archive_dir: str = r"C:\Users\admin\Downloads\archive") -> pd
             print(f"[create_dataset] Using REAL data: {len(df):,} rows from archive.")
             return df.reset_index(drop=True)
         except Exception as exc:
-            print(f"[create_dataset] Could not load real data ({exc}), falling back to synthetic.")
+            print(f"[create_dataset] Could not load archive ({exc}), checking local CEAS_08.csv.bak.")
+
+    local_ceas = os.path.join(os.path.dirname(os.path.abspath(__file__)), "CEAS_08.csv.bak")
+    if os.path.exists(local_ceas) and os.path.getsize(local_ceas) > 1_000_000:
+        df = pd.read_csv(local_ceas, encoding="utf-8", encoding_errors="replace")
+        df["text"] = (df["subject"].fillna("").astype(str) + " " + df["body"].fillna("").astype(str)).str.strip()
+        df["label"] = pd.to_numeric(df["label"], errors="coerce")
+        df = df[["text", "label"]].dropna(subset=["text", "label"])
+        df = df[df["text"] != ""].copy()
+        df["label"] = df["label"].astype(int)
+        print(f"[create_dataset] Using REAL local CEAS_08.csv.bak: {len(df):,} rows.")
+        return df.reset_index(drop=True)
 
     # ── Fallback: original synthetic mini-dataset ────────────────────────────
     print("[create_dataset] WARNING: Using synthetic fallback dataset (not recommended for production).")

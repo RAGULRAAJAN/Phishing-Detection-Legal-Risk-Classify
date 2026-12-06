@@ -1,0 +1,245 @@
+{
+  "timestamp": "2026-12-05T13:33:09",
+  "dataset": {
+    "source_file": "backend/CEAS_08.csv.bak",
+    "total_rows": 39154,
+    "ham_rows": 17312,
+    "phishing_rows": 21842,
+    "train_rows": 31323,
+    "test_rows": 7831,
+    "split_strategy": "Stratified 80/20 (random_state=42)"
+  },
+  "distilbert_training": {
+    "train_samples": 1600,
+    "val_samples": 400,
+    "epochs": 2,
+    "batch_size": 16,
+    "learning_rate": 3e-05,
+    "max_length": 128,
+    "device": "cpu"
+  },
+  "cascade_routing": {
+    "window": [
+      0.15,
+      0.85
+    ],
+    "tier1_count": 3681,
+    "tier1_pct": 47.01,
+    "tier2_count": 4150,
+    "tier2_pct": 52.99,
+    "tier1_subset_accuracy_pct": 97.23,
+    "tier2_rf_only_accuracy_pct": 68.77,
+    "probe_sample_size": 500,
+    "probe_tier1_count": 220,
+    "probe_tier2_count": 280
+  },
+  "latency_measurements_ms": {
+    "rf_single_email_mean_ms": 13.506,
+    "distilbert_single_email_mean_ms": 81.692,
+    "distilbert_single_email_p95_ms": 114.787,
+    "distilbert_batched32_per_email_ms": 61.436,
+    "cascade_fast_single_email_mean_ms": 56.508,
+    "cascade_fast_single_email_p95_ms": 111.44,
+    "cascade_with_shap_lime_mean_ms": 237.316,
+    "cascade_latency_reduction_vs_bert_pct": 30.83
+  },
+  "statistical_tests": {
+    "10fold_nb_vs_rf_struct_paired_t": 89.07827125028994,
+    "10fold_nb_vs_rf_struct_p_t": 1.435194649761923e-14,
+    "10fold_nb_vs_rf_struct_wilcoxon_w": 0.0,
+    "10fold_nb_vs_rf_struct_p_w": 0.001953125,
+    "cascade_brier_score": 0.0424946897680354
+  },
+  "hardware": {
+    "os": "Windows-10-10.0.26100-SP0",
+    "cpu_model": "12th Gen Intel(R) Core(TM) i5-1235U",
+    "logical_cores": 12,
+    "ram_gb": 15.68,
+    "cuda_available": false,
+    "gpu_name": null,
+    "execution_device": "cpu",
+    "python_version": "3.9.0",
+    "torch_version": "2.8.0+cpu",
+    "transformers_version": "4.57.6",
+    "sklearn_version": "1.3.0"
+  },
+  "models": {
+    "Multinomial Naive Bayes (NLP)": {
+      "accuracy": 0.9920827480526114,
+      "precision": 0.9979190751445086,
+      "recall": 0.9878690775921264,
+      "f1": 0.9928686450425581,
+      "roc_auc": 0.9995722449234332,
+      "mcc": 0.9840350052002024,
+      "pr_auc": 0.9996929046499858,
+      "fpr": 0.0025996533795493936,
+      "fnr": 0.012130922407873656,
+      "latency_ms": 0.17237227684842255,
+      "confusion_matrix": [
+        [
+          3453,
+          9
+        ],
+        [
+          53,
+          4316
+        ]
+      ]
+    },
+    "Decision Tree Classifier (NLP)": {
+      "accuracy": 0.9887626101391904,
+      "precision": 0.9872524470748919,
+      "recall": 0.9926756694895857,
+      "f1": 0.9899566309061858,
+      "roc_auc": 0.9892430506989598,
+      "mcc": 0.977222112278207,
+      "pr_auc": 0.9853192246216822,
+      "fpr": 0.016175621028307337,
+      "fnr": 0.0073243305104142824,
+      "latency_ms": 0.13535476950581005,
+      "confusion_matrix": [
+        [
+          3406,
+          56
+        ],
+        [
+          32,
+          4337
+        ]
+      ]
+    },
+    "Logistic Regression (TF-IDF)": {
+      "accuracy": 0.9964244668624697,
+      "precision": 0.9977069479477184,
+      "recall": 0.995880064087892,
+      "f1": 0.9967926689576173,
+      "roc_auc": 0.9997623876746242,
+      "mcc": 0.9927555661547498,
+      "pr_auc": 0.9998392955906142,
+      "fpr": 0.0028885037550548816,
+      "fnr": 0.004119935912108034,
+      "latency_ms": 0.23186824160388195,
+      "confusion_matrix": [
+        [
+          3452,
+          10
+        ],
+        [
+          18,
+          4351
+        ]
+      ]
+    },
+    "Random Forest (TF-IDF)": {
+      "accuracy": 0.9961690716383603,
+      "precision": 0.9967941378520724,
+      "recall": 0.9963378347447929,
+      "f1": 0.9965659340659341,
+      "roc_auc": 0.9998015269335621,
+      "mcc": 0.9922345630718526,
+      "pr_auc": 0.999860914185495,
+      "fpr": 0.004043905257076834,
+      "fnr": 0.0036621652552071412,
+      "latency_ms": 0.2657042523304818,
+      "confusion_matrix": [
+        [
+          3448,
+          14
+        ],
+        [
+          16,
+          4353
+        ]
+      ]
+    },
+    "Random Forest (Structural Features)": {
+      "accuracy": 0.8214787383475929,
+      "precision": 0.8666995803505307,
+      "recall": 0.8036163881895171,
+      "f1": 0.8339667458432305,
+      "roc_auc": 0.9143968871595332,
+      "mcc": 0.6436641326698981,
+      "pr_auc": 0.9246887950861759,
+      "fpr": 0.1559792027729636,
+      "fnr": 0.19638361181048294,
+      "latency_ms": 13.506276800002297,
+      "confusion_matrix": [
+        [
+          2922,
+          540
+        ],
+        [
+          858,
+          3511
+        ]
+      ]
+    },
+    "Isolation Forest (Unsupervised)": {
+      "accuracy": 0.5144936789682033,
+      "precision": 0.7299270072992701,
+      "recall": 0.20599679560540168,
+      "f1": 0.3213138164941093,
+      "roc_auc": 0.54244761719266,
+      "mcc": 0.14972945751680544,
+      "pr_auc": 0.6448935105405005,
+      "fpr": 0.09618717504332755,
+      "fnr": 0.7940032043945983,
+      "latency_ms": 0.007494330226024478,
+      "confusion_matrix": [
+        [
+          3129,
+          333
+        ],
+        [
+          3469,
+          900
+        ]
+      ]
+    },
+    "DistilBERT (Fine-Tuned)": {
+      "accuracy": 0.9846762865534414,
+      "precision": 0.9827311974551238,
+      "recall": 0.9899290455481804,
+      "f1": 0.9863169897377424,
+      "roc_auc": 0.9989630079789875,
+      "mcc": 0.9689393341212227,
+      "pr_auc": 0.9992018561691551,
+      "fpr": 0.0219526285384171,
+      "fnr": 0.010070954451819639,
+      "latency_ms": 81.69177749999562,
+      "confusion_matrix": [
+        [
+          3386,
+          76
+        ],
+        [
+          44,
+          4325
+        ]
+      ]
+    },
+    "Proposed Smart Tiered Cascade": {
+      "accuracy": 0.9784191035627634,
+      "precision": 0.9748982360922659,
+      "recall": 0.9867246509498742,
+      "f1": 0.9807757934250939,
+      "roc_auc": 0.983862559583241,
+      "mcc": 0.9562719970050748,
+      "pr_auc": 0.9842093843723051,
+      "fpr": 0.032062391681109186,
+      "fnr": 0.013275349050125887,
+      "latency_ms": 56.50774660000321,
+      "confusion_matrix": [
+        [
+          3351,
+          111
+        ],
+        [
+          58,
+          4311
+        ]
+      ]
+    }
+  },
+  "total_wall_clock_sec": 712.26
+}
