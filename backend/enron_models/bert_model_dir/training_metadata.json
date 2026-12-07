@@ -1,0 +1,13 @@
+{
+  "base_model": "distilbert-base-uncased",
+  "train_samples": 1600,
+  "epochs": 2,
+  "batch_size": 16,
+  "learning_rate": 3e-05,
+  "max_length": 128,
+  "device": "cpu",
+  "train_time_sec": 1361.09,
+  "val_samples": 400,
+  "val_accuracy": 0.9825,
+  "val_f1": 0.9814
+}
